@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>JazzTown CityLifer</title>
+<link rel="icon" href="assets/icon.png" />
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<style>
+  :root { --ink:#0e0b08; --gold:#e8c268; --gold2:#ffd36a; --cream:#f3ead2; --wine:#9e1b32; --teal:#2aa198; --card:rgba(14,11,8,0.82); }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; font-family: Georgia, 'Times New Roman', serif; color: var(--cream); user-select:none; }
+  #app { position:fixed; inset:0; }
+  #app canvas.view { display:block; width:100%; height:100%; }
+  .deco { border:1px solid var(--gold); box-shadow: 0 0 0 3px rgba(14,11,8,0.85), 0 0 0 4px rgba(232,194,104,0.5), 0 6px 24px rgba(0,0,0,0.5); background: var(--card); border-radius:3px; }
+  .hidden { display:none !important; }
+  /* HUD */
+  #hud { position:absolute; left:12px; top:12px; width:286px; padding:10px 12px 9px; font-size:13px; line-height:1.45; }
+  #hud .title { font-size:20px; letter-spacing:2px; font-weight:bold; text-align:center; margin-bottom:4px; transition: color 1.2s; }
+  #hud .row { display:flex; justify-content:space-between; gap:8px; }
+  #hud .lbl { color:#bfae8a; }
+  #hud .val { color:var(--cream); font-variant-numeric: tabular-nums; }
+  #hud .bar { height:6px; background:#2a231a; border-radius:3px; margin:2px 0 4px; overflow:hidden; }
+  #hud .bar > i { display:block; height:100%; background: linear-gradient(90deg, var(--wine), var(--gold)); }
+  #hud .bar.jazz > i { background: linear-gradient(90deg, #4b0082, #ff4fb0); }
+  #hud .stars { color: var(--gold2); letter-spacing:2px; font-size:16px; }
+  #hud .speed { text-align:center; margin-top:4px; color: var(--gold); font-size:12px; letter-spacing:1px; }
+  #hud .net.pos { color:#8fd694; } #hud .net.neg { color:#ff7a6a; }
+  #where { position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:5px 16px; font-size:14px; letter-spacing:1px; text-align:center; white-space:nowrap; }
+  #where small { color:#bfae8a; font-size:11px; display:block; }
+  /* toolbar + minimap */
+  #toolbar { position:absolute; right:12px; top:12px; width:214px; padding:8px; font-size:12px; }
+  #toolbar h4 { margin:0 0 6px; text-align:center; letter-spacing:2px; color:var(--gold); font-size:12px; }
+  #toolbar .tools { display:grid; grid-template-columns: repeat(3, 1fr); gap:5px; }
+  #toolbar button, .panel button, #pause button, #finale button, .btn { font-family:inherit; background:#1e1812; color:var(--cream); border:1px solid #6b5a3a; border-radius:3px; padding:5px 4px; cursor:pointer; font-size:12px; }
+  #toolbar button:hover, .panel button:hover, #pause button:hover, .btn:hover { border-color:var(--gold); color:#fff; }
+  #toolbar button.on { background:#3a2e18; border-color:var(--gold2); color:var(--gold2); box-shadow: 0 0 8px rgba(255,211,106,0.4); }
+  #toolbar .z { font-weight:bold; }
+  #toolbar .hint { margin-top:6px; color:#bfae8a; font-size:11px; line-height:1.35; min-height:30px; }
+  #minimap { position:absolute; right:12px; bottom:58px; padding:6px; }
+  #minimap canvas { display:block; width:170px; height:170px; image-rendering: pixelated; }
+  /* panels */
+  .panel { position:absolute; right:240px; top:12px; width:330px; padding:12px 14px; font-size:13px; }
+  .panel h3 { margin:0 0 8px; text-align:center; letter-spacing:3px; color:var(--gold); font-size:15px; }
+  .panel .srow { display:grid; grid-template-columns: 86px 1fr 52px; align-items:center; gap:8px; margin:5px 0; }
+  .panel input[type=range] { width:100%; accent-color: var(--gold); }
+  .panel .ledger { margin-top:8px; border-top:1px solid #4a3d28; padding-top:6px; }
+  .panel .dem { display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; margin-top:8px; text-align:center; font-size:11px; }
+  .panel .dem .col { height:46px; background:#1e1812; position:relative; border:1px solid #3a2e18; }
+  .panel .dem .col i { position:absolute; left:0; right:0; bottom:50%; background:#8fd694; }
+  .panel .dem .col i.neg { bottom:auto; top:50%; background:#ff7a6a; }
+  /* newspaper */
+  #paper { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) rotate(-1.2deg); width:min(560px, 92vw); padding:18px 24px 16px; background:#f1e7cf; color:#1e1810; border:1px solid #7a6a4a; box-shadow:0 18px 60px rgba(0,0,0,0.65); font-family: Georgia, serif; }
+  #paper .mast { text-align:center; font-size:34px; font-weight:bold; letter-spacing:2px; border-bottom:3px double #1e1810; padding-bottom:4px; font-family: 'Old English Text MT', 'UnifrakturMaguntia', Georgia, serif; }
+  #paper .meta { display:flex; justify-content:space-between; font-size:11px; border-bottom:1px solid #1e1810; padding:3px 0; margin-bottom:8px; letter-spacing:1px; }
+  #paper .head { font-size:26px; font-weight:bold; text-align:center; line-height:1.15; margin:6px 0 8px; text-transform:uppercase; }
+  #paper .text { font-size:15px; line-height:1.5; column-count:2; column-gap:18px; text-align:justify; }
+  #paper .foot { margin-top:10px; text-align:center; font-size:12px; color:#5a4a30; }
+  /* talk + prompt + toasts */
+  #talk { position:absolute; max-width:300px; padding:8px 11px; font-size:13px; line-height:1.4; background:#f3ead2; color:#1e1810; border-radius:10px; border:2px solid #1e1810; pointer-events:none; transform: translate(-50%, -100%); }
+  #talk:after { content:''; position:absolute; left:50%; bottom:-10px; border:8px solid transparent; border-top-color:#1e1810; transform:translateX(-50%); }
+  #prompt { position:absolute; left:50%; bottom:64px; transform:translateX(-50%); padding:5px 14px; font-size:13px; letter-spacing:1px; }
+  #toasts { position:absolute; left:50%; top:62px; transform:translateX(-50%); display:flex; flex-direction:column; gap:6px; align-items:center; pointer-events:none; }
+  .toast { padding:7px 16px; font-size:13px; animation: tin 0.35s ease-out; }
+  .toast.key { border-color: var(--gold2); color: var(--gold2); }
+  @keyframes tin { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+  #nowplaying { position:absolute; right:12px; top:12px; padding:8px 14px; font-size:12px; max-width:320px; transition: opacity 0.8s; }
+  #nowplaying b { color: var(--gold2); display:block; font-size:14px; }
+  /* splash deck */
+  #splash { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background: radial-gradient(ellipse at center, rgba(14,11,8,0.35), rgba(14,11,8,0.82)); }
+  #splash .page { width:min(880px, 94vw); max-height:78vh; overflow:auto; padding:22px 30px 18px; }
+  #splash tr.sb-row.playing { color:#ffd36a; background:rgba(255,211,106,0.10); }   /* v3.01: the Songbook's playing row */
+  #splash .page::-webkit-scrollbar { width:8px; } #splash .page::-webkit-scrollbar-thumb { background:#6b5a3a; }
+  #splash h1 { margin:0; text-align:center; font-size:64px; letter-spacing:6px; line-height:1; background: linear-gradient(180deg, #fff3c8, #e8c268 45%, #b8862b 55%, #ffd36a); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; }
+  #splash h2 { margin:0 0 10px; text-align:center; font-size:26px; letter-spacing:4px; color: var(--gold); }
+  #splash .sub { text-align:center; letter-spacing:6px; color:#bfae8a; font-size:14px; margin:8px 0 14px; }
+  #splash p, #splash li { font-size:15px; line-height:1.55; }
+  #splash .fan { text-align:center; font-size:22px; color:var(--gold); letter-spacing:10px; margin:4px 0; }
+  #splash .press { text-align:center; font-size:18px; letter-spacing:3px; color: var(--gold2); margin-top:16px; animation: pulse 1.6s infinite; }
+  #splash .copy { text-align:center; font-size:12px; color:#bfae8a; margin-top:10px; }
+  @keyframes pulse { 50% { opacity:0.45; } }
+  #splash table { width:100%; border-collapse:collapse; font-size:13px; }
+  #splash td, #splash th { border-bottom:1px solid #3a2e18; padding:4px 6px; text-align:left; }
+  #splash th { color: var(--gold); font-weight:normal; letter-spacing:1px; }
+  #splash .keys { display:grid; grid-template-columns: 150px 1fr; gap:4px 14px; font-size:14px; }
+  #splash .keys b { color: var(--gold2); }
+  #splash .swatch { display:inline-block; width:14px; height:14px; border:1px solid #000; vertical-align:middle; margin-right:4px; }
+  #splash .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:6px 22px; }
+  #splash .demo-tag { text-align:center; color:#8fd6c8; font-size:12px; letter-spacing:2px; margin-top:6px; }
+  #splash .tut { width:min(560px, 94vw); position:absolute; left:24px; bottom:72px; max-height:none; }
+  #splash.demo { background: linear-gradient(90deg, rgba(14,11,8,0.55), rgba(14,11,8,0) 60%); align-items:flex-end; justify-content:flex-start; }
+  #dots { position:absolute; left:50%; bottom:58px; transform:translateX(-50%); display:flex; gap:7px; }
+  #dots i { width:10px; height:10px; border-radius:50%; border:1px solid var(--gold); background:transparent; cursor:pointer; }
+  #dots i.on { background: var(--gold2); box-shadow: 0 0 8px var(--gold2); }
+  #navhint { position:absolute; right:16px; bottom:58px; font-size:11px; color:#bfae8a; letter-spacing:1px; }
+  /* pause + finale + fade */
+  #pause, #finale { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(420px, 92vw); padding:18px 22px; text-align:center; }
+  #pause h2, #finale h2 { margin:0 0 12px; letter-spacing:4px; color: var(--gold); }
+  #pause button, #finale button { display:block; width:100%; margin:6px 0; padding:8px; font-size:14px; }
+  #finale input { font-family:inherit; font-size:26px; text-align:center; width:140px; letter-spacing:8px; background:#1e1812; color:var(--gold2); border:1px solid var(--gold); text-transform:uppercase; }
+  #fade { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none; transition: opacity 0.6s; }
+  /* music HUD (Riders' bar, in JazzTown brass) */
+  #music-hud { position:absolute; left:0; right:0; bottom:0; height:44px; display:flex; align-items:center; gap:9px; padding:0 12px; background: linear-gradient(180deg, rgba(20,16,10,0.88), rgba(8,6,4,0.96)); border-top:1px solid var(--gold); font-size:12px; z-index:5; }
+  #music-hud .eighth-note { color: var(--gold2); font-size:18px; animation: bob 1.2s infinite ease-in-out; }
+  #music-hud .eighth-note.right { animation-delay:0.4s; }
+  @keyframes bob { 50% { transform: translateY(-3px) rotate(-8deg); } }
+  #music-hud #track-title { color: var(--cream); font-size:14px; max-width:30vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #music-hud #music-album { color:#bfae8a; max-width:16vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-style:italic; }
+  #music-hud .pool { padding:1px 7px; border:1px solid var(--gold); border-radius:9px; color: var(--gold); letter-spacing:1px; font-size:10px; }
+  #music-hud .mh-spacer { flex:1 1 auto; }
+  #music-hud button { font-family:inherit; background:#1e1812; color:var(--cream); border:1px solid #6b5a3a; border-radius:3px; padding:3px 7px; cursor:pointer; font-size:11px; }
+  #music-hud button:hover { border-color:var(--gold); color:#fff; }
+  #music-hud label { display:inline-flex; align-items:center; gap:4px; opacity:0.9; }
+  #music-hud input[type=range] { width:70px; accent-color: var(--gold); }
+  #music-hud .count { color:#bfae8a; font-size:10px; }
+  @media (max-width: 900px) { #music-hud .mh-services { display:none; } #hud { width:236px; font-size:12px; } #toolbar { width:180px; } .panel { right:12px; top:auto; bottom:60px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud" class="deco hidden"></div>
+  <div id="where" class="deco hidden"></div>
+  <div id="toolbar" class="deco hidden"></div>
+  <div id="minimap" class="deco hidden"><canvas width="170" height="170"></canvas></div>
+  <div id="panel-budget" class="panel deco hidden"></div>
+  <div id="paper" class="hidden"></div>
+  <div id="talk" class="hidden"></div>
+  <div id="prompt" class="deco hidden"></div>
+  <div id="toasts"></div>
+  <div id="nowplaying" class="deco hidden"></div>
+  <div id="splash"></div>
+  <div id="dots"></div>
+  <div id="navhint">◀ ▶ pages · SPACE to take office · M music · F11 fullscreen</div>
+  <div id="pause" class="deco hidden"></div>
+  <div id="finale" class="deco hidden"></div>
+  <div id="fade"></div>
+  <div id="music-hud" aria-label="Music player">
+    <span class="eighth-note">♪</span>
+    <span id="track-title">—</span>
+    <span class="eighth-note right">♪</span>
+    <span id="music-album"></span>
+    <span class="pool" id="music-pool">—</span>
+    <span class="count" id="music-count"></span>
+    <span class="mh-spacer"></span>
+    <span class="mh-services">
+      <button data-svc="spotify" type="button" tabindex="-1" title="Open a Spotify search for this track in your browser">Spotify</button>
+      <button data-svc="soundcloud" type="button" tabindex="-1" title="Open a SoundCloud search for this track in your browser">SoundCloud</button>
+      <button data-svc="youtube" type="button" tabindex="-1" title="Open a YouTube search for this track in your browser">YouTube</button>
+      <button data-svc="apple" type="button" tabindex="-1" title="Open an Apple Music search for this track in your browser">Apple</button>
+      <button data-svc="amazon" type="button" tabindex="-1" title="Open an Amazon Music search for this track in your browser">Amazon</button>
+      <button data-svc="tidal" type="button" tabindex="-1" title="Open a Tidal search for this track in your browser">Tidal</button>
+    </span>
+    <button id="music-next" type="button" tabindex="-1" title="Next track (N)">⏭</button>
+    <button id="music-shuffle" type="button" tabindex="-1" title="Shuffle on/off (Shift+N)">⇄</button>
+    <button id="music-mute" type="button" tabindex="-1" title="Mute music (M)">🔊</button>
+    <label title="Music volume">MUS <input id="music-vol" type="range" min="0" max="100" value="55" /></label>
+    <label title="Sound-effect volume">SFX <input id="sfx-vol" type="range" min="0" max="100" value="60" /></label>
+  </div>
+</div>
+<script>/* the track / album title rolls under the pointer when it is cut short (Riders' V1185 marquee) */
+  (function () { function arm(id) { var el = document.getElementById(id); if (!el || !el.animate) return; var anim = null;
+    el.addEventListener('mouseenter', function () { var d = el.scrollWidth - el.clientWidth; if (d <= 2) return; el.style.textOverflow = 'clip';
+      var out = d / 45 * 1000, back = d / 110 * 1000, total = 700 + out + 900 + back;
+      anim = el.animate([{ textIndent: '0px', offset: 0 }, { textIndent: '0px', offset: 700 / total }, { textIndent: -d + 'px', offset: (700 + out) / total }, { textIndent: -d + 'px', offset: (700 + out + 900) / total }, { textIndent: '0px', offset: 1 }], { duration: total, iterations: Infinity }); });
+    el.addEventListener('mouseleave', function () { if (anim) { anim.cancel(); anim = null; } el.style.textOverflow = ''; }); }
+    arm('track-title'); arm('music-album'); })();
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

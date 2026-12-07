@@ -1,0 +1,26 @@
+{
+  "name": "jazztown-citylifer",
+  "version": "3.0.1",
+  "description": "JazzTown CityLifer - a century in swing, 1910-2020 (Electron wrap of live/)",
+  "author": "Douglas P. Stoothoff",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "probe": "set JT_PROBE=1&& electron .",
+    "battery": "node tools/battery.mjs",
+    "ship": "node tools/ship.mjs"
+  },
+  "build": {
+    "appId": "com.stoothoff.jazztowncitylifer",
+    "productName": "JazzTown CityLifer",
+    "executableName": "JazzTownCityLifer",
+    "copyright": "Copyright \u00a9 2025, 2026 Douglas P. Stoothoff",
+    "electronVersion": "43.8.4",
+    "electronDist": "../Rosebud Cat Blaster 2025-06-27/node_modules/electron/dist",
+    "files": ["desktop/**", "live/**", "package.json"],
+    "directories": { "output": "dist-desktop" },
+    "win": { "target": ["portable", "dir"], "icon": "desktop/icon.ico", "requestedExecutionLevel": "asInvoker" },
+    "portable": { "artifactName": "JazzTownCityLifer-v${version}-win64.exe" },
+    "asarUnpack": ["**/*.opus", "**/*.mp3"]
+  }
+}

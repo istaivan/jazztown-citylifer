@@ -1,0 +1,1547 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ReactDOM from 'react-dom/client';
+import * as THREE from 'three';
+
+// Constants
+const GRID_SIZE = 100;
+const BLOCK_SIZE = 12;
+const STREET_WIDTH = 3;
+const REAL_TIME_TICK_INTERVAL = 1000;
+const FADE_DURATION = 1000;
+const MIN_TRANSITION_INTERVAL = 30000;
+const CitySimulator = () => {
+  const [gameStarted, setGameStarted] = useState(false);
+  const [isHelpScreenActive, setIsHelpScreenActive] = useState(false);
+  const [cityPopulation, setCityPopulation] = useState(500000);
+  const [cityBudget, setCityBudget] = useState(1000000);
+  const [currentDate, setCurrentDate] = useState(new Date(1910, 0, 1));
+  const [gameTime, setGameTime] = useState({ day: 1, hours: 0, minutes: 0 });
+  const [timeSpeedMultiplier, setTimeSpeedMultiplier] = useState(1);
+  const [buildingStyle, setBuildingStyle] = useState("Edwardian");
+  const [simStyle, setSimStyle] = useState("Longcoat");
+  const [songTitle, setSongTitle] = useState("");
+  const [currentSongKey, setCurrentSongKey] = useState("");
+  const [noteAnimation] = useState({ yOffset1: 0, yOffset2: 0 });
+  const [titleColorOffset] = useState(0);
+  const [clipboardFeedback, setClipboardFeedback] = useState({ active: false, text: '', color: 'lime' });
+  const mountRef = useRef(null);
+  const sceneRef = useRef(null);
+  const cameraRef = useRef(null);
+  const rendererRef = useRef(null);
+  const skyMatRef = useRef(null);
+  const sunRef = useRef(null);
+  const moonRef = useRef(null);
+  const buildingsRef = useRef([]);
+  const buildingCollidersRef = useRef([]);
+  const npcsRef = useRef([]);
+  const carsRef = useRef([]);
+  const streetLightsRef = useRef([]);
+  const firefliesRef = useRef([]);
+  const starsRef = useRef([]);
+  const planetsRef = useRef([]);
+  const galaxiesRef = useRef([]);
+  const animationFrameIdRef = useRef(null);
+  const gameStartedStateRef = useRef(gameStarted);
+  const isHelpScreenActiveRef = useRef(isHelpScreenActive);
+  const controlsRef = useRef({ moveForward: false, moveBackward: false, rotateLeft: false, rotateRight: false, currentYaw: 0, isBirdView: false });
+  const currentAudioRef = useRef(null);
+  const fadeIntervalRef = useRef(null);
+  const lastTransitionTimeRef = useRef(0);
+  const lastDayMusicTimeRef = useRef(0);
+  const lastNightMusicTimeRef = useRef(0);
+  const lastIsDayTimeRef = useRef(true);
+  const frameCountRef = useRef(0);
+  const lastRealTimeTickRef = useRef(0);
+  const gameTimeAccumulatorRef = useRef(0);
+  const lastBudgetUpdateGameTimeRef = useRef(-1);
+  const cityPopulationRef = useRef(cityPopulation);
+  const cityBudgetRef = useRef(cityBudget);
+    const musicAssets = {
+    day1: { src: "https://play.rosebud.ai/assets/music_day1.mp3?HG3Q", title: "Sunny Streets" },
+    day2: { src: "https://play.rosebud.ai/assets/music_day2.mp3?HG3Q", title: "Morning Hustle" },
+    day3: { src: "https://play.rosebud.ai/assets/music_day3.mp3?HG3Q", title: "City Breeze" },
+    day4: { src: "https://play.rosebud.ai/assets/music_day4.mp3?HG3Q", title: "Urban Pulse" },
+    day5: { src: "https://play.rosebud.ai/assets/music_day5.mp3?HG3Q", title: "Bright Days" },
+    night1: { src: "https://play.rosebud.ai/assets/music_night1.mp3?HG3Q", title: "Moonlit Roads" },
+    night2: { src: "https://play.rosebud.ai/assets/music_night2.mp3?HG3Q", title: "Neon Dreams" },
+    night3: { src: "https://play.rosebud.ai/assets/music_night3.mp3?HG3Q", title: "Night Drift" },
+    night4: { src: "https://play.rosebud.ai/assets/music_night4.mp3?HG3Q", title: "Starlit Vibes" },
+    night5: { src: "https://play.rosebud.ai/assets/music_night5.mp3?HG3Q", title: "Midnight Glow" }
+  };
+  const musicPlatformLinks = {
+    day1: { soundcloud: "https://soundcloud.com/artist/sunny-streets", spotify: "https://open.spotify.com/track/sunny-streets" },
+    day2: { soundcloud: "https://soundcloud.com/artist/morning-hustle", spotify: "https://open.spotify.com/track/morning-hustle" },
+    day3: { soundcloud: "https://soundcloud.com/artist/city-breeze", spotify: "https://open.spotify.com/track/city-breeze" },
+    day4: { soundcloud: "https://soundcloud.com/artist/urban-pulse", spotify: "https://open.spotify.com/track/urban-pulse" },
+    day5: { soundcloud: "https://soundcloud.com/artist/bright-days", spotify: "https://open.spotify.com/track/bright-days" },
+    night1: { soundcloud: "https://soundcloud.com/artist/moonlit-roads", spotify: "https://open.spotify.com/track/moonlit-roads" },
+    night2: { soundcloud: "https://soundcloud.com/artist/neon-dreams", spotify: "https://open.spotify.com/track/neon-dreams" },
+    night3: { soundcloud: "https://soundcloud.com/artist/night-drift", spotify: "https://open.spotify.com/track/night-drift" },
+    night4: { soundcloud: "https://soundcloud.com/artist/starlit-vibes", spotify: "https://open.spotify.com/track/starlit-vibes" },
+    night5: { soundcloud: "https://soundcloud.com/artist/midnight-glow", spotify: "https://open.spotify.com/track/midnight-glow" }
+  };
+  const handleCopyUrl = (url, platform) => {
+    if (typeof navigator.clipboard === 'undefined') {
+      setClipboardFeedback({ active: true, text: 'Clipboard not supported', color: 'red' });
+      setTimeout(() => setClipboardFeedback({ active: false, text: '', color: 'lime' }), 2000);
+      return;
+    }
+    navigator.clipboard.writeText(url).then(() => {
+      setClipboardFeedback({ active: true, text: `Copied ${platform} URL!`, color: 'lime' });
+      setTimeout(() => setClipboardFeedback({ active: false, text: '', color: 'lime' }), 2000);
+    }).catch(() => {
+      setClipboardFeedback({ active: true, text: `Failed to copy ${platform} URL`, color: 'red' });
+      setTimeout(() => setClipboardFeedback({ active: false, text: '', color: 'lime' }), 2000);
+    });
+  };
+    const getDecadeStyles = useCallback((year) => {
+    const decade = Math.floor(year / 10) * 10;
+    const styles = {
+      1910: {
+        building: {
+          label: "Edwardian",
+          shape: () => {
+            const shape = new THREE.Shape();
+            const vertices = [
+              new THREE.Vector2(-1, -1), new THREE.Vector2(1, -1),
+              new THREE.Vector2(1.5, 0), new THREE.Vector2(1, 1),
+              new THREE.Vector2(-1, 1), new THREE.Vector2(-1.5, 0)
+            ];
+            shape.moveTo(vertices[0].x, vertices[0].y);
+            vertices.slice(1).forEach(v => shape.lineTo(v.x, v.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0x8B7E66,
+          height: [8, 12],
+          roof: false,
+          detailLevel: 8
+        },
+        npc: {
+          clothing: "longcoat",
+          color: 0x4A3728,
+          hairColor: 0x2F2F2F,
+          hair: [
+            { style: "short_simple", gender: "male" },
+            { style: "bob", gender: "female" }
+          ],
+          accessories: { male: "fedora", female: "cloche" }
+        },
+        car: {
+          body: new THREE.SphereGeometry(1.1, 32, 24),
+          color: 0x2F2F2F,
+          wheelSize: 0.35,
+          headlights: { distance: 15, intensity: 0.6 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 4.5, 8),
+          poleColor: 0x333333,
+          lampHeadGeoFn: () => new THREE.DodecahedronGeometry(0.4, 0),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 0.8,
+          lightDistance: 10,
+          lightDecay: 2,
+          headOffsetY: 0.2
+        }
+      },
+      1920: {
+        building: {
+          label: "Art Deco",
+          shape: () => {
+            const shape = new THREE.Shape();
+            const vertices = [
+              new THREE.Vector2(-1, -1), new THREE.Vector2(1, -1),
+              new THREE.Vector2(1.2, 0), new THREE.Vector2(1, 1),
+              new THREE.Vector2(-1, 1), new THREE.Vector2(-1.2, 0)
+            ];
+            shape.moveTo(vertices[0].x, vertices[0].y);
+            vertices.slice(1).forEach(v => shape.lineTo(v.x, v.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xD4A017,
+          height: [12, 18],
+          roof: true,
+          detailLevel: 12
+        },
+        npc: {
+          clothing: "flapper",
+          color: 0xC71585,
+          hairColor: 0x2F2F2F,
+          hair: [
+            { style: "bob", gender: "female" },
+            { style: "short_sides", gender: "male" }
+          ],
+          accessories: { male: "fedora", female: "headband" }
+        },
+        car: {
+          body: new THREE.IcosahedronGeometry(1.3, 1),
+          color: 0x4A3728,
+          wheelSize: 0.4,
+          headlights: { distance: 20, intensity: 0.8 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5, 8),
+          poleColor: 0x444444,
+          lampHeadGeoFn: () => new THREE.SphereGeometry(0.35, 32, 16),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1,
+          lightDistance: 12,
+          lightDecay: 2,
+          headOffsetY: 0.3
+        }
+      },
+      1930: {
+        building: {
+          label: "Streamline Moderne",
+          shape: () => {
+            const curve = new THREE.EllipseCurve(0, 0, 1.2, 1, 0, 2 * Math.PI, false, 0);
+            const points = curve.getPoints(12);
+            const shape = new THREE.Shape();
+            shape.moveTo(points[0].x, points[0].y);
+            points.slice(1).forEach(p => shape.lineTo(p.x, p.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xE0E0E0,
+          height: [10, 15],
+          roof: false,
+          detailLevel: 10
+        },
+        npc: {
+          clothing: "suit",
+          color: 0x333333,
+          hairColor: 0x2F2F2F,
+          hair: [
+            { style: "short_sides", gender: "male" },
+            { style: "bob", gender: "female" }
+          ],
+          accessories: { male: "fedora", female: "cloche" }
+        },
+        car: {
+          body: new THREE.DodecahedronGeometry(1.2, 0),
+          color: 0x555555,
+          wheelSize: 0.38,
+          headlights: { distance: 18, intensity: 0.7 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 4.8, 8),
+          poleColor: 0x333333,
+          lampHeadGeoFn: () => new THREE.IcosahedronGeometry(0.4, 1),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 0.9,
+          lightDistance: 11,
+          lightDecay: 2,
+          headOffsetY: 0.25
+        }
+      },
+      1950: {
+        building: {
+          label: "Mid-Century Modern",
+          shape: () => {
+            const shape = new THREE.Shape();
+            const vertices = [
+              new THREE.Vector2(-1.2, -1), new THREE.Vector2(1.2, -1),
+              new THREE.Vector2(1, 1), new THREE.Vector2(-1, 1)
+            ];
+            shape.moveTo(vertices[0].x, vertices[0].y);
+            vertices.slice(1).forEach(v => shape.lineTo(v.x, v.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xF5F5F5,
+          height: [8, 14],
+          roof: false,
+          detailLevel: 10
+        },
+        npc: {
+          clothing: "fullskirt",
+          color: 0xFF6F61,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "medium_ponytail", gender: "female" },
+            { style: "short_sides", gender: "male" }
+          ],
+          accessories: { male: "briefcase", female: "handbag" }
+        },
+        car: {
+          body: new THREE.SphereGeometry(1.4, 32, 24),
+          color: 0xFF4500,
+          wheelSize: 0.41,
+          headlights: { distance: 25, intensity: 1 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5.2, 8),
+          poleColor: 0x555555,
+          lampHeadGeoFn: () => new THREE.SphereGeometry(0.4, 32, 16),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.1,
+          lightDistance: 13,
+          lightDecay: 2,
+          headOffsetY: 0.3
+        }
+      },
+      1960: {
+        building: {
+          label: "Brutalist",
+          shape: () => {
+            const curve = new THREE.EllipseCurve(0, 0, 1.3, 0.9, 0, 2 * Math.PI, false, 0);
+            const points = curve.getPoints(12);
+            const shape = new THREE.Shape();
+            shape.moveTo(points[0].x, points[0].y);
+            points.slice(1).forEach(p => shape.lineTo(p.x, p.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xA9A9A9,
+          height: [15, 25],
+          roof: false,
+          detailLevel: 8
+        },
+        npc: {
+          clothing: "suit",
+          color: 0x4682B4,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "short_sides", gender: "male" },
+            { style: "medium_ponytail", gender: "female" }
+          ],
+          accessories: { male: "briefcase", female: "handbag" }
+        },
+        car: {
+          body: new THREE.EllipseCurve(0, 0, 1.5, 0.8, 0, 2 * Math.PI, false, 0).getPoints(12),
+          color: 0x228B22,
+          wheelSize: 0.4,
+          headlights: { distance: 22, intensity: 0.9 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5.5, 8),
+          poleColor: 0x666666,
+          lampHeadGeoFn: () => new THREE.DodecahedronGeometry(0.45, 0),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.2,
+          lightDistance: 14,
+          lightDecay: 2,
+          headOffsetY: 0.35
+        }
+      },
+      1970: {
+        building: {
+          label: "Postmodern",
+          shape: () => {
+            const shape = new THREE.Shape();
+            const vertices = [
+              new THREE.Vector2(-1.3, -1), new THREE.Vector2(1.3, -1),
+              new THREE.Vector2(1.1, 1), new THREE.Vector2(-1.1, 1)
+            ];
+            shape.moveTo(vertices[0].x, vertices[0].y);
+            vertices.slice(1).forEach(v => shape.lineTo(v.x, v.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xFFB6C1,
+          height: [12, 20],
+          roof: true,
+          detailLevel: 10
+        },
+        npc: {
+          clothing: "flared",
+          color: 0xFFA500,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "medium_ponytail", gender: "female" },
+            { style: "short_sides", gender: "male" }
+          ],
+          accessories: { male: "briefcase", female: "tote" }
+        },
+        car: {
+          body: new THREE.OctahedronGeometry(1.3, 0),
+          color: 0xFFD700,
+          wheelSize: 0.42,
+          headlights: { distance: 20, intensity: 0.8 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5.3, 8),
+          poleColor: 0x555555,
+          lampHeadGeoFn: () => new THREE.SphereGeometry(0.4, 32, 16),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.1,
+          lightDistance: 13,
+          lightDecay: 2,
+          headOffsetY: 0.3
+        }
+      },
+      1980: {
+        building: {
+          label: "Deconstructivist",
+          shape: () => {
+            const shape = new THREE.Shape();
+            const vertices = [
+              new THREE.Vector2(-1.4, -1), new THREE.Vector2(1.4, -1),
+              new THREE.Vector2(1.2, 0.5), new THREE.Vector2(1, 1),
+              new THREE.Vector2(-1, 1), new THREE.Vector2(-1.2, 0.5)
+            ];
+            shape.moveTo(vertices[0].x, vertices[0].y);
+            vertices.slice(1).forEach(v => shape.lineTo(v.x, v.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xADD8E6,
+          height: [15, 25],
+          roof: true,
+          detailLevel: 12
+        },
+        npc: {
+          clothing: "shoulderpad",
+          color: 0x800080,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "medium_ponytail", gender: "female" },
+            { style: "short_sides", gender: "male" }
+          ],
+          accessories: { male: "briefcase", female: "tote" }
+        },
+        car: {
+          body: new THREE.IcosahedronGeometry(1.2, 1),
+          color: 0xDC143C,
+          wheelSize: 0.4,
+          headlights: { distance: 22, intensity: 0.9 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5.5, 8),
+          poleColor: 0x666666,
+          lampHeadGeoFn: () => new THREE.DodecahedronGeometry(0.45, 0),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.2,
+          lightDistance: 14,
+          lightDecay: 2,
+          headOffsetY: 0.35
+        }
+      },
+      1990: {
+        building: {
+          label: "Neotraditional",
+          shape: () => {
+            const curve = new THREE.EllipseCurve(0, 0, 1.2, 1, 0, 2 * Math.PI, false, 0);
+            const points = curve.getPoints(12);
+            const shape = new THREE.Shape();
+            shape.moveTo(points[0].x, points[0].y);
+            points.slice(1).forEach(p => shape.lineTo(p.x, p.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xF0E68C,
+          height: [10, 18],
+          roof: true,
+          detailLevel: 10
+        },
+        npc: {
+          clothing: "baggy",
+          color: 0x00CED1,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "medium_ponytail", gender: "female" },
+            { style: "short_sides", gender: "male" }
+          ],
+          accessories: { male: "briefcase", female: "tote" }
+        },
+        car: {
+          body: new THREE.SphereGeometry(1.3, 32, 24),
+          color: 0x20B2AA,
+          wheelSize: 0.41,
+          headlights: { distance: 25, intensity: 1 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5.2, 8),
+          poleColor: 0x555555,
+          lampHeadGeoFn: () => new THREE.SphereGeometry(0.4, 32, 16),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.1,
+          lightDistance: 13,
+          lightDecay: 2,
+          headOffsetY: 0.3
+        }
+      },
+      2000: {
+        building: {
+          label: "Contemporary",
+          shape: () => {
+            const curve = new THREE.EllipseCurve(0, 0, 1.4, 0.9, 0, 2 * Math.PI, false, 0);
+            const points = curve.getPoints(12);
+            const shape = new THREE.Shape();
+            shape.moveTo(points[0].x, points[0].y);
+            points.slice(1).forEach(p => shape.lineTo(p.x, p.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xB0C4DE,
+          height: [15, 30],
+          roof: false,
+          detailLevel: 12
+        },
+        npc: {
+          clothing: "slimfit",
+          color: 0x483D8B,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "short_sides", gender: "male" },
+            { style: "medium_ponytail", gender: "female" }
+          ],
+          accessories: { male: "briefcase", female: "tote" }
+        },
+        car: {
+          body: new THREE.EllipseCurve(0, 0, 1.4, 0.7, 0, 2 * Math.PI, false, 0).getPoints(12),
+          color: 0x696969,
+          wheelSize: 0.4,
+          headlights: { distance: 30, intensity: 1.2 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 5.5, 8),
+          poleColor: 0x666666,
+          lampHeadGeoFn: () => new THREE.IcosahedronGeometry(0.45, 1),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.3,
+          lightDistance: 15,
+          lightDecay: 2,
+          headOffsetY: 0.35
+        }
+      },
+      2020: {
+        building: {
+          label: "Futuristic",
+          shape: () => {
+            const curve = new THREE.EllipseCurve(0, 0, 1.5, 1, 0, 2 * Math.PI, false, 0);
+            const points = curve.getPoints(12);
+            const shape = new THREE.Shape();
+            shape.moveTo(points[0].x, points[0].y);
+            points.slice(1).forEach(p => shape.lineTo(p.x, p.y));
+            shape.closePath();
+            return shape;
+          },
+          color: 0xE6E6FA,
+          height: [20, 40],
+          roof: false,
+          detailLevel: 14
+        },
+        npc: {
+          clothing: "slimfit",
+          color: 0x1E90FF,
+          hairColor: 0x3C2F2F,
+          hair: [
+            { style: "short_sides", gender: "male" },
+            { style: "medium_ponytail", gender: "female" }
+          ],
+          accessories: { male: "briefcase", female: "tote" }
+        },
+        car: {
+          body: new THREE.EllipseCurve(0, 0, 1.5, 0.7, 0, 2 * Math.PI, false, 0).getPoints(12),
+          color: 0x00B7EB,
+          wheelSize: 0.4,
+          headlights: { distance: 35, intensity: 1.5 }
+        },
+        streetLamp: {
+          poleGeoFn: () => new THREE.ConeGeometry(0.15, 6, 8),
+          poleColor: 0x777777,
+          lampHeadGeoFn: () => new THREE.SphereGeometry(0.45, 32, 16),
+          lampColor: 0xFFFFE0,
+          emissiveColor: 0xFFFFE0,
+          lightIntensity: 1.4,
+          lightDistance: 16,
+          lightDecay: 2,
+          headOffsetY: 0.4
+        }
+      }
+    };
+    return styles[decade] || styles[1910];
+  }, []);
+    const createBuilding = useCallback((x, z, width, depth, year) => {
+    const styles = getDecadeStyles(year);
+    const seed = x * 1000 + z;
+    const height = styles.building.height[0] + Math.random() * (styles.building.height[1] - styles.building.height[0]);
+    const shape = styles.building.shape();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: height,
+      bevelEnabled: true,
+      bevelThickness: 0.2,
+      bevelSize: 0.2,
+      bevelSegments: 3
+    });
+    const mat = new THREE.MeshStandardMaterial({
+      color: styles.building.color,
+      roughness: 0.7,
+      metalness: 0.2
+    });
+    const building = new THREE.Mesh(geo, mat);
+    building.position.set(x, height / 2, z);
+    building.scale.set(width / 2, 1, depth / 2);
+    building.castShadow = building.receiveShadow = true;
+    sceneRef.current?.add(building);
+    buildingsRef.current.push(building);
+    const windowMat = new THREE.MeshStandardMaterial({
+      color: 0x333333,
+      emissive: 0xFFFFE0,
+      emissiveIntensity: 0,
+      roughness: 0.3,
+      metalness: 0.8
+    });
+    const windowGeo = new THREE.PlaneGeometry(0.3, 0.5);
+    const detailLevel = styles.building.detailLevel;
+    for (let i = 0; i < detailLevel; i++) {
+      const theta = (i / detailLevel) * Math.PI * 2;
+      const wx = Math.cos(theta) * width * 0.45;
+      const wz = Math.sin(theta) * depth * 0.45;
+      for (let h = 1; h < height - 1; h += 1.5) {
+        const window = new THREE.Mesh(windowGeo, windowMat);
+        window.position.set(x + wx, h, z + wz);
+        window.lookAt(x, h, z);
+        window.userData.isWindow = true;
+        sceneRef.current?.add(window);
+        building.add(window);
+      }
+    }
+    if (styles.building.roof) {
+      const roofGeo = new THREE.ConeGeometry(width * 0.5, 2, 12);
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x666666, roughness: 0.8, metalness: 0.2 });
+      const roof = new THREE.Mesh(roofGeo, roofMat);
+      roof.position.set(x, height + 1, z);
+      roof.castShadow = roof.receiveShadow = true;
+      sceneRef.current?.add(roof);
+      building.add(roof);
+    }
+    buildingCollidersRef.current.push({
+      minX: x - width / 2, maxX: x + width / 2,
+      minZ: z - depth / 2, maxZ: z + depth / 2
+    });
+  }, [getDecadeStyles]);
+    const createNPC = useCallback((year, idx) => {
+    const styles = getDecadeStyles(year);
+    const npc = new THREE.Group();
+    const seed = idx * 1000;
+    const scaleVar = 1 + 0.05 * Math.sin(seed);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: styles.npc.color,
+      roughness: 0.8,
+      metalness: 0.1
+    });
+    const torso = new THREE.Mesh(
+      new THREE.ConeGeometry(0.3 * scaleVar, 0.8 * scaleVar, 8),
+      bodyMat
+    );
+    torso.position.y = 0.4 * scaleVar;
+    npc.add(torso);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2 * scaleVar, 16, 16),
+      new THREE.MeshStandardMaterial({
+        color: 0xFFE4C4,
+        roughness: 0.8,
+        metalness: 0.1
+      })
+    );
+    head.position.y = 0.9 * scaleVar;
+    npc.add(head);
+    const armGeo = new THREE.ConeGeometry(0.1 * scaleVar, 0.4 * scaleVar, 8);
+    const leftArm = new THREE.Mesh(armGeo, bodyMat);
+    leftArm.position.set(0.35 * scaleVar, 0.6 * scaleVar, 0);
+    leftArm.rotation.z = Math.PI / 4;
+    npc.add(leftArm);
+    npc.leftArmRef = leftArm;
+    const rightArm = new THREE.Mesh(armGeo, bodyMat);
+    rightArm.position.set(-0.35 * scaleVar, 0.6 * scaleVar, 0);
+    rightArm.rotation.z = -Math.PI / 4;
+    npc.add(rightArm);
+    npc.rightArmRef = rightArm;
+    const legGeo = new THREE.ConeGeometry(0.1 * scaleVar, 0.5 * scaleVar, 8);
+    const leftLeg = new THREE.Mesh(legGeo, bodyMat);
+    leftLeg.position.set(0.15 * scaleVar, 0.25 * scaleVar, 0);
+    npc.add(leftLeg);
+    npc.leftLegRef = leftLeg;
+    const rightLeg = new THREE.Mesh(legGeo, bodyMat);
+    rightLeg.position.set(-0.15 * scaleVar, 0.25 * scaleVar, 0);
+    npc.add(rightLeg);
+    npc.rightLegRef = rightLeg;
+    const hairGeo = new THREE.SphereGeometry(0.22 * scaleVar, 16, 16);
+    const hair = new THREE.Mesh(hairGeo, new THREE.MeshStandardMaterial({
+      color: styles.npc.hairColor,
+      roughness: 0.9,
+      metalness: 0.0
+    }));
+    hair.position.y = 0.95 * scaleVar;
+    npc.add(hair);
+    const accessoryGeo = new THREE.TorusGeometry(0.15 * scaleVar, 0.05 * scaleVar, 8, 24);
+    const accessoryMat = new THREE.MeshStandardMaterial({
+      color: styles.npc.color,
+      roughness: 0.7,
+      metalness: 0.3
+    });
+    const gender = Math.random() < 0.5 ? "male" : "female";
+    const accessory = new THREE.Mesh(accessoryGeo, accessoryMat);
+    accessory.position.y = gender === "male" ? 0.95 * scaleVar : 0.9 * scaleVar;
+    accessory.rotation.x = Math.PI / 2;
+    npc.add(accessory);
+    let attempts = 0, px, pz;
+    do {
+      px = Math.random() * GRID_SIZE - GRID_SIZE / 2;
+      pz = Math.random() * GRID_SIZE - GRID_SIZE / 2;
+      attempts++;
+    } while (
+      buildingCollidersRef.current.some(b => px > b.minX && px < b.maxX && pz > b.minZ && pz < b.maxZ) &&
+      attempts < 10
+    );
+    npc.position.set(px, 0, pz);
+    Object.assign(npc, {
+      targetX: px,
+      targetZ: pz,
+      speed: 0.01 + Math.random() * 0.005,
+      radius: 0.5 * scaleVar
+    });
+    npc.traverse(c => c.isMesh && (c.castShadow = true, c.receiveShadow = true));
+    sceneRef.current?.add(npc);
+    npcsRef.current.push(npc);
+  }, [getDecadeStyles, GRID_SIZE]);
+    const createCar = useCallback((year, idx) => {
+    const styles = getDecadeStyles(year);
+    const car = new THREE.Group();
+    const seed = idx * 1000;
+    const scaleVar = 1 + 0.05 * Math.sin(seed);
+    const colorVar = 0.03 * Math.sin(seed + 1);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(styles.car.color).offsetHSL(colorVar, 0, 0),
+      roughness: 0.6,
+      metalness: 0.5
+    });
+    let bodyGeo;
+    if (Array.isArray(styles.car.body)) {
+      const shape = new THREE.Shape(styles.car.body);
+      bodyGeo = new THREE.ExtrudeGeometry(shape, { depth: 1.2 * scaleVar, bevelEnabled: false });
+    } else {
+      bodyGeo = styles.car.body.clone();
+    }
+    bodyGeo.scale(scaleVar, scaleVar * (1 + 0.02 * Math.sin(seed + 2)), scaleVar * (1 + 0.03 * Math.sin(seed + 3)));
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.position.y = 0.5;
+    car.add(body);
+    const hood = new THREE.Mesh(
+      new THREE.ConeGeometry(0.4 * scaleVar, 0.6 * scaleVar, 8),
+      bodyMat
+    );
+    hood.position.set(0, 0.6 * scaleVar, -0.6 * scaleVar);
+    hood.rotation.x = Math.PI / 2;
+    car.add(hood);
+    const wheelGeo = new THREE.TorusGeometry(styles.car.wheelSize * (1 + 0.05 * Math.sin(seed + 4)), 0.1 * scaleVar, 12, 24);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9, metalness: 0.1 });
+    for (let i = 0; i < 4; i++) {
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.position.set((i % 2 === 0 ? -0.85 : 0.85) * scaleVar, 0.3 * scaleVar, (i < 2 ? -0.55 : 0.55) * scaleVar);
+      wheel.rotation.z = Math.PI / 2;
+      car.add(wheel);
+    }
+    const headlightLeft = new THREE.SpotLight(0xFFFFFF, 0, styles.car.headlights.distance, Math.PI / 6 + 0.05 * Math.sin(seed + 5), 0.5, 1);
+    headlightLeft.position.set(0.85 * scaleVar, 0.5 * scaleVar, -0.6 * scaleVar);
+    headlightLeft.target.position.set(0.85 * scaleVar, 0.5 * scaleVar, -10);
+    car.add(headlightLeft);
+    car.add(headlightLeft.target);
+    const headlightRight = new THREE.SpotLight(0xFFFFFF, 0, styles.car.headlights.distance, Math.PI / 6 + 0.05 * Math.sin(seed + 5), 0.5, 1);
+    headlightRight.position.set(-0.85 * scaleVar, 0.5 * scaleVar, -0.6 * scaleVar);
+    headlightRight.target.position.set(-0.85 * scaleVar, 0.5 * scaleVar, -10);
+    car.add(headlightRight);
+    car.add(headlightRight.target);
+    car.traverse(c => c.isMesh && (c.castShadow = true, c.receiveShadow = true));
+    const isHorizontal = Math.random() < 0.5;
+    const streetX = Math.floor(Math.random() * (GRID_SIZE / (BLOCK_SIZE + STREET_WIDTH))) * (BLOCK_SIZE + STREET_WIDTH) - GRID_SIZE / 2 + STREET_WIDTH / 2;
+    const streetZ = Math.floor(Math.random() * (GRID_SIZE / (BLOCK_SIZE + STREET_WIDTH))) * (BLOCK_SIZE + STREET_WIDTH) - GRID_SIZE / 2 + STREET_WIDTH / 2;
+    car.position.set(isHorizontal ? Math.random() * GRID_SIZE - GRID_SIZE / 2 : streetX, 0, isHorizontal ? streetZ : Math.random() * GRID_SIZE - GRID_SIZE / 2);
+    Object.assign(car, {
+      isHorizontal,
+      speed: 0.02 + Math.random() * 0.01,
+      radius: 1.5,
+      direction: Math.random() < 0.5 ? 1 : -1,
+      headlights: [headlightLeft, headlightRight]
+    });
+    sceneRef.current?.add(car);
+    carsRef.current.push(car);
+  }, [getDecadeStyles, GRID_SIZE, BLOCK_SIZE, STREET_WIDTH]);
+    const createStreetLamp = useCallback((x, z, year) => {
+    const styles = getDecadeStyles(year);
+    if (!styles.streetLamp) return console.warn(`No street lamp style for year ${year}.`);
+    const lampStyle = styles.streetLamp;
+    const pole = new THREE.Mesh(lampStyle.poleGeoFn(), new THREE.MeshStandardMaterial({ color: lampStyle.poleColor, roughness: 0.7, metalness: 0.4 }));
+    const poleHeight = lampStyle.poleGeoFn().parameters.height || lampStyle.poleGeoFn().parameters.depth || 4.5;
+    pole.position.set(x, poleHeight / 2, z);
+    pole.castShadow = pole.receiveShadow = true;
+    sceneRef.current?.add(pole);
+    const lampHead = new THREE.Mesh(lampStyle.lampHeadGeoFn(), new THREE.MeshStandardMaterial({
+      color: lampStyle.lampColor,
+      emissive: lampStyle.emissiveColor,
+      emissiveIntensity: 0,
+      roughness: 0.3,
+      metalness: 0.6
+    }));
+    lampHead.position.set(x, poleHeight + (lampStyle.headOffsetY || 0), z);
+    lampHead.castShadow = true;
+    sceneRef.current?.add(lampHead);
+    const light = new THREE.PointLight(lampStyle.emissiveColor, 0, lampStyle.lightDistance, lampStyle.lightDecay);
+    light.position.set(x, poleHeight - 0.4, z);
+    sceneRef.current?.add(light);
+    const groundLight = new THREE.SpotLight(lampStyle.emissiveColor, 0, lampStyle.lightDistance * 1.5, Math.PI / 4, 0.5, lampStyle.lightDecay);
+    groundLight.position.set(x, poleHeight - 0.4, z);
+    groundLight.target.position.set(x, 0, z);
+    sceneRef.current?.add(groundLight);
+    sceneRef.current?.add(groundLight.target);
+    streetLightsRef.current.push({ pole, lampHead, light, groundLight, style: lampStyle });
+  }, [getDecadeStyles]);
+    const regenerateCity = useCallback(year => {
+    [buildingsRef, npcsRef, carsRef].forEach(ref => ref.current.forEach(obj => {
+      if (obj && typeof obj.traverse === 'function') {
+        obj.traverse(c => {
+          if (c.isMesh) {
+            if (c.geometry) c.geometry.dispose();
+            if (c.material) {
+              if (Array.isArray(c.material)) {
+                c.material.forEach(mat => mat.dispose());
+              } else {
+                c.material.dispose();
+              }
+            }
+          }
+        });
+      }
+      if (sceneRef.current && obj) sceneRef.current.remove(obj);
+    }));
+    streetLightsRef.current.forEach(sl => {
+      if (sl.pole) {
+        if (sl.pole.geometry) sl.pole.geometry.dispose();
+        if (sl.pole.material) sl.pole.material.dispose();
+        sceneRef.current?.remove(sl.pole);
+      }
+      if (sl.lampHead) {
+        if (sl.lampHead.geometry) sl.lampHead.geometry.dispose();
+        if (sl.lampHead.material) sl.lampHead.material.dispose();
+        sceneRef.current?.remove(sl.lampHead);
+      }
+      if (sl.light) sceneRef.current?.remove(sl.light);
+      if (sl.groundLight) {
+        sceneRef.current?.remove(sl.groundLight.target);
+        sceneRef.current?.remove(sl.groundLight);
+      }
+    });
+    buildingsRef.current = [];
+    buildingCollidersRef.current = [];
+    npcsRef.current = [];
+    carsRef.current = [];
+    streetLightsRef.current = [];
+    for (let x = -GRID_SIZE / 2; x < GRID_SIZE / 2; x += BLOCK_SIZE + STREET_WIDTH) {
+      for (let z = -GRID_SIZE / 2; z < GRID_SIZE / 2; z += BLOCK_SIZE + STREET_WIDTH) {
+        if (x + BLOCK_SIZE <= GRID_SIZE / 2 && z + BLOCK_SIZE <= GRID_SIZE / 2) {
+          createBuilding(x + STREET_WIDTH / 2, z + STREET_WIDTH / 2, BLOCK_SIZE - STREET_WIDTH, BLOCK_SIZE - STREET_WIDTH, year);
+        }
+        createStreetLamp(x + STREET_WIDTH / 2, z + STREET_WIDTH / 2, year);
+      }
+    }
+    for (let i = 0; i < 25; i++) createNPC(year, i);
+    for (let i = 0; i < 10; i++) createCar(year, i);
+  }, [createBuilding, createNPC, createCar, createStreetLamp, GRID_SIZE, BLOCK_SIZE, STREET_WIDTH]);
+    const runAnimationLoop = useCallback(() => {
+    if (!gameStartedStateRef.current || isHelpScreenActiveRef.current) {
+      if (gameStartedStateRef.current && isHelpScreenActiveRef.current) {
+        animationFrameIdRef.current = requestAnimationFrame(runAnimationLoop);
+      }
+      return;
+    }
+    animationFrameIdRef.current = requestAnimationFrame(runAnimationLoop);
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    const renderer = rendererRef.current;
+    const skyMat = skyMatRef.current;
+    const fireflies = firefliesRef.current;
+    const npcs = npcsRef.current;
+    const streetLights = streetLightsRef.current;
+    const buildingColliders = buildingCollidersRef.current;
+    const stars = starsRef.current;
+    const planets = planetsRef.current;
+    const galaxies = galaxiesRef.current;
+    if (!scene || !camera || !renderer || !skyMat || !controlsRef.current || !musicAssets) {
+      console.error("Missing critical objects in runAnimationLoop", {
+        scene, camera, renderer, skyMat, controls: controlsRef.current, musicAssets
+      });
+      return;
+    }
+    frameCountRef.current++;
+    const frameCount = frameCountRef.current;
+    const currentTime = performance.now();
+    skyMat.uniforms.time.value = currentTime;
+    if (currentTime - lastRealTimeTickRef.current >= REAL_TIME_TICK_INTERVAL) {
+      const gameSeconds = ({ 0.0625: 3.75, 0.125: 7.5, 0.25: 15, 0.5: 30, 1: 60, 2: 120, 4: 240, 8: 480, 16: 960 })[timeSpeedMultiplier] || 60;
+      gameTimeAccumulatorRef.current += gameSeconds;
+      lastRealTimeTickRef.current = currentTime;
+      const totalSeconds = gameTimeAccumulatorRef.current;
+      const newGameDay = Math.floor(totalSeconds / 86400) + 1;
+      const secondsIntoDay = totalSeconds % 86400;
+      const newGameHours = Math.floor(secondsIntoDay / 3600);
+      const newGameMinutes = Math.floor((secondsIntoDay % 3600) / 60);
+      const newDate = new Date(1910, 0, newGameDay);
+      const baseGrowthPerDay = cityBudgetRef.current / 1000;
+      const yearBonusMultiplier = 1 + (Math.max(0, newDate.getFullYear() - 1910) * 0.01);
+      const actualGrowthPerDay = baseGrowthPerDay * yearBonusMultiplier;
+      const secondsPassedThisTick = gameSeconds;
+      const fractionOfDayPassed = secondsPassedThisTick / 86400;
+      const populationIncrease = actualGrowthPerDay * fractionOfDayPassed;
+      setCityPopulation(prevPop => prevPop + populationIncrease);
+      setGameTime({ day: newGameDay, hours: newGameHours, minutes: newGameMinutes });
+      setCurrentDate(newDate);
+      const styles = getDecadeStyles(newDate.getFullYear());
+      setBuildingStyle(styles.building.label);
+      setSimStyle(styles.npc.clothing.charAt(0).toUpperCase() + styles.npc.clothing.slice(1));
+      const fifteenMinuteIntervalInSeconds = 15 * 60;
+      const currentIntervalStartInSeconds = Math.floor(totalSeconds / fifteenMinuteIntervalInSeconds) * fifteenMinuteIntervalInSeconds;
+      if (currentIntervalStartInSeconds > lastBudgetUpdateGameTimeRef.current) {
+        const populationFactor = cityPopulationRef.current / 500000;
+        const budgetIncrease = 10000 * populationFactor;
+        setCityBudget(prevBudget => prevBudget + budgetIncrease);
+        lastBudgetUpdateGameTimeRef.current = currentIntervalStartInSeconds;
+      }
+      const isDayTime = newGameHours >= 5 && newGameHours < 17;
+      const dayCycle = ((newGameDay - 1) % 5) + 1;
+      const targetMusicKey = isDayTime ? `day${dayCycle}` : `night${dayCycle}`;
+      const targetMusic = musicAssets[targetMusicKey];
+      if (!targetMusic || !targetMusic.src || !targetMusic.title) {
+        console.warn(`Target music not found or invalid for key: ${targetMusicKey}`);
+      } else if (
+        currentTime - lastTransitionTimeRef.current >= MIN_TRANSITION_INTERVAL &&
+        gameStartedStateRef.current &&
+        (isDayTime !== lastIsDayTimeRef.current || !currentAudioRef.current || currentAudioRef.current.src !== targetMusic.src)
+      ) {
+        lastIsDayTimeRef.current = isDayTime;
+        lastTransitionTimeRef.current = currentTime;
+        if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+        const playNewAudio = () => {
+          if (currentAudioRef.current && currentAudioRef.current.src === targetMusic.src && !currentAudioRef.current.paused) {
+            if (currentAudioRef.current.volume < 1) currentAudioRef.current.volume = 1;
+            setSongTitle(targetMusic.title);
+            setCurrentSongKey(targetMusicKey);
+            return;
+          }
+          if (currentAudioRef.current) {
+            currentAudioRef.current.pause();
+            currentAudioRef.current.currentTime = 0;
+          }
+          setSongTitle(targetMusic.title);
+          setCurrentSongKey(targetMusicKey);
+          const newAudio = new Audio(targetMusic.src);
+          newAudio.loop = true;
+          const isDayTrack = targetMusic.src.includes("day");
+          newAudio.currentTime = isDayTrack ? lastDayMusicTimeRef.current : lastNightMusicTimeRef.current;
+          newAudio.volume = 0;
+          currentAudioRef.current = newAudio;
+          newAudio.play().then(() => {
+            const startVol = 0;
+            const targetVol = 1;
+            const steps = 20;
+            const stepMs = FADE_DURATION / steps;
+            const volStep = (targetVol - startVol) / steps;
+            let step = 0;
+            if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+            fadeIntervalRef.current = setInterval(() => {
+              step++;
+              const newVol = Math.min(targetVol, startVol + volStep * step);
+              if (currentAudioRef.current === newAudio) newAudio.volume = newVol;
+              if (newVol >= targetVol) {
+                clearInterval(fadeIntervalRef.current);
+                fadeIntervalRef.current = null;
+              }
+            }, stepMs);
+          }).catch(e => console.error(`Audio playback failed for ${targetMusic.src}:`, e));
+        };
+        if (currentAudioRef.current && currentAudioRef.current.src && currentAudioRef.current.src !== targetMusic.src) {
+          const oldAudio = currentAudioRef.current;
+          const wasDayTrack = oldAudio.src.includes("day");
+          if (wasDayTrack) lastDayMusicTimeRef.current = oldAudio.currentTime;
+          else lastNightMusicTimeRef.current = oldAudio.currentTime;
+          const startVol = oldAudio.volume;
+          const targetVol = 0;
+          const steps = 20;
+          const stepMs = FADE_DURATION / steps;
+          const volStep = (targetVol - startVol) / steps;
+          let step = 0;
+          if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+          fadeIntervalRef.current = setInterval(() => {
+            step++;
+            const newVol = Math.max(targetVol, startVol + volStep * step);
+            if (currentAudioRef.current === oldAudio) oldAudio.volume = newVol;
+            if (newVol <= targetVol) {
+              clearInterval(fadeIntervalRef.current);
+              fadeIntervalRef.current = null;
+              if (currentAudioRef.current === oldAudio) {
+                oldAudio.pause();
+                oldAudio.currentTime = 0;
+              }
+              playNewAudio();
+            }
+          }, stepMs);
+        } else {
+          playNewAudio();
+        }
+      }
+    }
+    const effectiveIsDayTime = lastIsDayTimeRef.current;
+    const hemiLight = scene.children.find(c => c.isHemisphereLight);
+    const ambientLight = scene.children.find(c => c.isAmbientLight);
+    const sunLight = scene.children.find(c => c.isDirectionalLight);
+    if (hemiLight && ambientLight && sunLight && skyMat && skyMat.uniforms) {
+      buildingsRef.current.forEach(b => b.traverse(c => {
+        if (c.isMesh && c.userData.isWindow && c.material) {
+          c.material.emissiveIntensity = effectiveIsDayTime ? 0 : (0.4 + Math.random() * 0.4);
+        }
+      }));
+      if (effectiveIsDayTime) {
+        hemiLight.intensity = 1.4;
+        ambientLight.intensity = 0.5;
+        sunLight.intensity = 0.7;
+        skyMat.uniforms.topColor.value.set(0x87CEEB);
+        skyMat.uniforms.middleColor.value.set(0xB0E2FF);
+        skyMat.uniforms.bottomColor.value.set(0xE6F3FF);
+      } else {
+        hemiLight.intensity = 0.8;
+        ambientLight.intensity = 0.4;
+        sunLight.intensity = 0.15;
+        skyMat.uniforms.topColor.value.set(0x1C2526);
+        skyMat.uniforms.middleColor.value.set(0x4A6A99);
+        skyMat.uniforms.bottomColor.value.set(0x6A8299);
+      }
+    } else {
+      console.warn("Lighting or sky material not fully initialized in runAnimationLoop.");
+    }
+    const totalMinutes = gameTime.hours * 60 + gameTime.minutes;
+    const radius = 150;
+    const angle = Math.PI * (0.5 - ((totalMinutes - (effectiveIsDayTime ? 5 : totalMinutes < 5 * 60 ? totalMinutes + 19 : -5) * 60) / (12 * 60)));
+    if (sunRef.current && moonRef.current) {
+      sunRef.current.visible = effectiveIsDayTime;
+      moonRef.current.visible = !effectiveIsDayTime;
+      stars.forEach(s => s.visible = !effectiveIsDayTime);
+      planets.forEach(p => p.visible = !effectiveIsDayTime);
+      galaxies.forEach(g => g.visible = !effectiveIsDayTime);
+      const celestialBody = effectiveIsDayTime ? sunRef.current : moonRef.current;
+      if (celestialBody) {
+        celestialBody.position.set(radius * Math.cos(angle), radius * Math.sin(angle), radius * Math.cos(angle + Math.PI / 2) * 0.3);
+        if (!effectiveIsDayTime && moonRef.current) {
+          const lookAtPos = scene.position.clone();
+          const up = new THREE.Vector3(0, 1, 0);
+          const tempMatrix = new THREE.Matrix4().lookAt(moonRef.current.position, lookAtPos, up);
+          moonRef.current.quaternion.setFromRotationMatrix(tempMatrix);
+          moonRef.current.rotateY(Math.PI / 2);
+        }
+      }
+    }
+    if (frameCount % 3 === 0) {
+      fireflies.forEach(f => {
+        f.visible = controlsRef.current.isBirdView || camera.position.distanceTo(f.position) <= 50;
+        if (f.visible) {
+          const t = performance.now() * f.speed;
+          f.position.y = f.originalY + Math.sin(t + f.phase) * 0.2;
+          f.material.opacity = 0.4 + Math.sin(t * 2 + f.phase) * 0.4;
+        }
+      });
+    }
+    if (!effectiveIsDayTime && frameCount % 2 === 0) {
+      stars.forEach(star => {
+        if (star.visible && star.userData && star.material) {
+          star.userData.twinklePhase += star.userData.twinkleSpeed;
+          star.material.opacity = star.userData.originalOpacity * (0.6 + Math.sin(star.userData.twinklePhase) * 0.4);
+        }
+      });
+    }
+    if (frameCount % 10 === 0) {
+      streetLights.forEach(sl => {
+        if (sl && sl.lampHead && sl.lampHead.material && sl.light && sl.groundLight && sl.style) {
+          const intensityFactor = sl.lampHead ? 0.6 + Math.random() * 0.3 : 0.8;
+          sl.lampHead.material.emissiveIntensity = sl.light.intensity = sl.groundLight.intensity = effectiveIsDayTime ? 0 : sl.style.lightIntensity * intensityFactor;
+        }
+      });
+      const currentYearStyles = getDecadeStyles(currentDate.getFullYear());
+      carsRef.current.forEach(car => {
+        if (car.headlights && currentYearStyles.car && currentYearStyles.car.headlights) {
+          car.headlights.forEach(hl => hl.intensity = effectiveIsDayTime ? 0 : currentYearStyles.car.headlights.intensity);
+        }
+      });
+    }
+    npcs.forEach(npc => {
+      npc.visible = controlsRef.current.isBirdView || camera.position.distanceTo(npc.position) <= 50;
+      if (!npc.visible) return;
+      const t = performance.now() * 0.002;
+      const dx = npc.targetX - npc.position.x;
+      const dz = npc.targetZ - npc.position.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist > 0.1) {
+        if (npc.leftArmRef && npc.rightLegRef && npc.rightArmRef && npc.leftLegRef) {
+          npc.leftArmRef.rotation.x = npc.rightLegRef.rotation.x = Math.sin(t) * 0.4;
+          npc.rightArmRef.rotation.x = npc.leftLegRef.rotation.x = -Math.sin(t) * 0.4;
+        }
+        const newX = npc.position.x + (dx / dist) * npc.speed;
+        const newZ = npc.position.z + (dz / dist) * npc.speed;
+        let collision = buildingColliders.some(b => newX > b.minX && newX < b.maxX && newZ > b.minZ && newZ < b.maxZ);
+        if (!collision) {
+          collision = npcs.some(n => n !== npc && n.position && Math.sqrt((newX - n.position.x) ** 2 + (newZ - n.position.z) ** 2) < (npc.radius + n.radius));
+        }
+        if (!collision) {
+          npc.position.x = newX;
+          npc.position.z = newZ;
+        } else {
+          npc.targetX = Math.random() * GRID_SIZE - GRID_SIZE / 2;
+          npc.targetZ = Math.random() * GRID_SIZE - GRID_SIZE / 2;
+        }
+      } else {
+        npc.targetX = Math.random() * GRID_SIZE - GRID_SIZE / 2;
+        npc.targetZ = Math.random() * GRID_SIZE - GRID_SIZE / 2;
+      }
+    });
+    carsRef.current.forEach(car => {
+      if (!car.visible || !car.position) return;
+      const delta = car.speed * car.direction;
+      let newX = car.position.x;
+      let newZ = car.position.z;
+      if (car.isHorizontal) {
+        newX += delta;
+        if (Math.abs(newX) > GRID_SIZE / 2) car.direction *= -1;
+      } else {
+        newZ += delta;
+        if (Math.abs(newZ) > GRID_SIZE / 2) car.direction *= -1;
+      }
+      let collision = buildingColliders.some(b => newX > b.minX && newX < b.maxX && newZ > b.minZ && newZ < b.maxZ);
+      if (!collision) {
+        collision = carsRef.current.some(c => c !== car && c.position && Math.sqrt((newX - c.position.x) ** 2 + (newZ - c.position.z) ** 2) < (car.radius + c.radius));
+      }
+      if (!collision) {
+        car.position.x = newX;
+        car.position.z = newZ;
+      } else {
+        car.direction *= -1;
+      }
+      car.rotation.y = car.isHorizontal ? (car.direction > 0 ? 0 : Math.PI) : (car.direction > 0 ? Math.PI / 2 : -Math.PI / 2);
+    });
+    const controls = controlsRef.current;
+    const cameraSpeed = 0.1;
+    let cameraX = camera.position.x;
+    let cameraZ = camera.position.z;
+    const yaw = controls.currentYaw;
+    if (controls.moveForward) {
+      cameraX += Math.sin(yaw) * cameraSpeed;
+      cameraZ += Math.cos(yaw) * cameraSpeed;
+    }
+    if (controls.moveBackward) {
+      cameraX -= Math.sin(yaw) * cameraSpeed;
+      cameraZ -= Math.cos(yaw) * cameraSpeed;
+    }
+    if (controls.rotateLeft) controls.currentYaw += 0.02;
+    if (controls.rotateRight) controls.currentYaw -= 0.02;
+    const collision = buildingColliders.some(b => cameraX > b.minX && cameraX < b.maxX && cameraZ > b.minZ && cameraZ < b.maxZ);
+    if (!collision) {
+      camera.position.x = cameraX;
+      camera.position.z = cameraZ;
+    }
+    camera.position.y = controls.isBirdView ? 100 : 2;
+    camera.rotation.set(controls.isBirdView ? -Math.PI / 2 : 0, controls.currentYaw, 0);
+    renderer.render(scene, camera);
+  }, [getDecadeStyles, GRID_SIZE, BLOCK_SIZE, STREET_WIDTH]);
+    const prevGameStartedRef = useRef(false);
+  useEffect(() => {
+    if (!gameStarted) {
+      if (animationFrameIdRef.current) cancelAnimationFrame(animationFrameIdRef.current);
+      animationFrameIdRef.current = null;
+      if (currentAudioRef.current && !currentAudioRef.current.paused) {
+        let vol = currentAudioRef.current.volume;
+        const isDayAudio = currentAudioRef.current.src.includes("day");
+        const fadeOutInterval = setInterval(() => {
+          if (!currentAudioRef.current) {
+            clearInterval(fadeOutInterval);
+            return;
+          }
+          vol -= 0.05;
+          currentAudioRef.current.volume = Math.max(0, vol);
+          if (vol <= 0) {
+            clearInterval(fadeOutInterval);
+            currentAudioRef.current.pause();
+            currentAudioRef.current.currentTime = 0;
+            if (isDayAudio) lastDayMusicTimeRef.current = 0;
+            else lastNightMusicTimeRef.current = 0;
+          }
+        }, FADE_DURATION / 20);
+      }
+      gameTimeAccumulatorRef.current = 0;
+      setGameTime({ day: 1, hours: 0, minutes: 0 });
+      setCurrentDate(new Date(1910, 0, 1));
+      setCityPopulation(500000);
+      setCityBudget(1000000);
+      lastBudgetUpdateGameTimeRef.current = -1;
+      setSongTitle("");
+      setCurrentSongKey("");
+      setBuildingStyle("Edwardian");
+      setSimStyle("Longcoat");
+      prevGameStartedRef.current = false;
+      return;
+    }
+
+    if (gameStarted && !prevGameStartedRef.current) {
+      frameCountRef.current = 0;
+      lastRealTimeTickRef.current = performance.now();
+      gameTimeAccumulatorRef.current = 0;
+      setGameTime({ day: 1, hours: 0, minutes: 0 });
+      setCurrentDate(new Date(1910, 0, 1));
+      setCityPopulation(500000);
+      setCityBudget(1000000);
+      lastBudgetUpdateGameTimeRef.current = -1;
+      setSongTitle("");
+      setCurrentSongKey("");
+      setBuildingStyle("Edwardian");
+      setSimStyle("Longcoat");
+      if (THREE.AudioContext.getContext().state === 'suspended') {
+        THREE.AudioContext.getContext().resume().catch(e => console.warn("AudioContext resume failed:", e));
+      }
+      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+        currentAudioRef.current.currentTime = 0;
+        currentAudioRef.current = null;
+      }
+      lastDayMusicTimeRef.current = 0;
+      lastNightMusicTimeRef.current = 0;
+      lastIsDayTimeRef.current = true;
+      regenerateCity(1910);
+      if (!animationFrameIdRef.current) {
+        console.log("Starting animation loop", { gameStarted, isHelpScreenActive });
+        animationFrameIdRef.current = requestAnimationFrame(runAnimationLoop);
+      }
+    }
+
+    if (isHelpScreenActive && currentAudioRef.current && !currentAudioRef.current.paused) {
+      currentAudioRef.current.pause();
+    } else if (!isHelpScreenActive && currentAudioRef.current && currentAudioRef.current.paused && gameStarted) {
+      currentAudioRef.current.play().catch(e => console.error("Audio resume failed:", e));
+    }
+
+    prevGameStartedRef.current = gameStarted;
+
+    return () => {
+      if (animationFrameIdRef.current) cancelAnimationFrame(animationFrameIdRef.current);
+      animationFrameIdRef.current = null;
+      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
+    };
+  }, [gameStarted, isHelpScreenActive]);
+    useEffect(() => {
+    if (!mountRef.current) return;
+    const scene = new THREE.Scene();
+    sceneRef.current = scene;
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 2, 0);
+    cameraRef.current = camera;
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    mountRef.current.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
+    const skyGeo = new THREE.SphereGeometry(500, 32, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        time: { value: 0 },
+        topColor: { value: new THREE.Color(0x87CEEB) },
+        middleColor: { value: new THREE.Color(0xB0E2FF) },
+        bottomColor: { value: new THREE.Color(0xE6F3FF) }
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 middleColor;
+        uniform vec3 bottomColor;
+        uniform float time;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = normalize(vWorldPosition).y;
+          vec3 color = mix(bottomColor, middleColor, clamp((h + 1.0) * 0.5, 0.0, 1.0));
+          color = mix(color, topColor, clamp(h * 0.5 + 0.5, 0.0, 1.0));
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `,
+      side: THREE.BackSide
+    });
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(sky);
+    skyMatRef.current = skyMat;
+    const hemiLight = new THREE.HemisphereLight(0xFFFFFF, 0x444444, 1.4);
+    scene.add(hemiLight);
+    const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+    scene.add(ambientLight);
+    const sunLight = new THREE.DirectionalLight(0xFFFFFF, 0.7);
+    sunLight.position.set(50, 50, 50);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.camera.near = 0.5;
+    sunLight.shadow.camera.far = 500;
+    sunLight.shadow.camera.left = sunLight.shadow.camera.bottom = -100;
+    sunLight.shadow.camera.right = sunLight.shadow.camera.top = 100;
+    scene.add(sunLight);
+    const groundGeo = new THREE.PlaneGeometry(GRID_SIZE, GRID_SIZE);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x666666, roughness: 0.8, metalness: 0.2 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+    const sunGeo = new THREE.SphereGeometry(5, 32, 16);
+    const sunMat = new THREE.MeshBasicMaterial({ color: 0xFFFF00 });
+    const sun = new THREE.Mesh(sunGeo, sunMat);
+    scene.add(sun);
+    sunRef.current = sun;
+    const moonGeo = new THREE.SphereGeometry(5, 32, 16);
+    const moonMat = new THREE.MeshBasicMaterial({ color: 0xCCCCCC });
+    const moon = new THREE.Mesh(moonGeo, moonMat);
+    moon.visible = false;
+    scene.add(moon);
+    moonRef.current = moon;
+    const starGeo = new THREE.BufferGeometry();
+    const starVertices = [];
+    for (let i = 0; i < 1000; i++) {
+      starVertices.push((Math.random() - 0.5) * 1000, (Math.random() - 0.5) * 1000, (Math.random() - 0.5) * 1000);
+    }
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xFFFFFF, size: 0.5, transparent: true, opacity: 0.8 });
+    const stars = new THREE.Points(starGeo, starMat);
+    stars.visible = false;
+    scene.add(stars);
+    starsRef.current = stars;
+    stars.children.forEach(star => star.userData = { twinklePhase: Math.random() * Math.PI * 2, twinkleSpeed: 0.02 + Math.random() * 0.02, originalOpacity: starMat.opacity });
+    for (let i = 0; i < 10; i++) {
+      const planetGeo = new THREE.SphereGeometry(0.5 + Math.random(), 16, 16);
+      const planetMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(Math.random(), 0.5, 0.5) });
+      const planet = new THREE.Mesh(planetGeo, planetMat);
+      planet.position.set((Math.random() - 0.5) * 500, 50 + Math.random() * 50, (Math.random() - 0.5) * 500);
+      planet.visible = false;
+      scene.add(planet);
+      planetsRef.current.push(planet);
+    }
+    for (let i = 0; i < 5; i++) {
+      const galaxyGeo = new THREE.RingGeometry(5 + Math.random() * 5, 10 + Math.random() * 5, 32);
+      const galaxyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(Math.random(), 0.3, 0.7), side: THREE.DoubleSide, transparent: true, opacity: 0.5 });
+      const galaxy = new THREE.Mesh(galaxyGeo, galaxyMat);
+      galaxy.position.set((Math.random() - 0.5) * 500, 50 + Math.random() * 50, (Math.random() - 0.5) * 500);
+      galaxy.rotation.x = Math.random() * Math.PI;
+      galaxy.rotation.y = Math.random() * Math.PI;
+      galaxy.visible = false;
+      scene.add(galaxy);
+      galaxiesRef.current.push(galaxy);
+    }
+    for (let i = 0; i < 50; i++) {
+      const fireflyGeo = new THREE.SphereGeometry(0.1, 8, 8);
+      const fireflyMat = new THREE.MeshBasicMaterial({ color: 0xFFFF00, transparent: true, opacity: 0.5 });
+      const firefly = new THREE.Mesh(fireflyGeo, fireflyMat);
+      firefly.position.set(
+        Math.random() * GRID_SIZE - GRID_SIZE / 2,
+        0.5 + Math.random(),
+        Math.random() * GRID_SIZE - GRID_SIZE / 2
+      );
+      firefly.originalY = firefly.position.y;
+      firefly.speed = 0.001 + Math.random() * 0.002;
+      firefly.phase = Math.random() * Math.PI * 2;
+      scene.add(firefly);
+      firefliesRef.current.push(firefly);
+    }
+    const handleResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', handleResize);
+    const handleKeyDown = e => {
+      if (e.key === 'ArrowUp' || e.key === 'w') controlsRef.current.moveForward = true;
+      if (e.key === 'ArrowDown' || e.key === 's') controlsRef.current.moveBackward = true;
+      if (e.key === 'ArrowLeft' || e.key === 'a') controlsRef.current.rotateLeft = true;
+      if (e.key === 'ArrowRight' || e.key === 'd') controlsRef.current.rotateRight = true;
+      if (e.key === 'b') controlsRef.current.isBirdView = !controlsRef.current.isBirdView;
+      if (e.key === 'h') setIsHelpScreenActive(p => !p);
+      if (e.key === ' ') setGameStarted(p => !p);
+    };
+    const handleKeyUp = e => {
+      if (e.key === 'ArrowUp' || e.key === 'w') controlsRef.current.moveForward = false;
+      if (e.key === 'ArrowDown' || e.key === 's') controlsRef.current.moveBackward = false;
+      if (e.key === 'ArrowLeft' || e.key === 'a') controlsRef.current.rotateLeft = false;
+      if (e.key === 'ArrowRight' || e.key === 'd') controlsRef.current.rotateRight = false;
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      mountRef.current?.removeChild(renderer.domElement);
+      renderer.dispose();
+    };
+  }, []);
+    return (
+    <div style={{ position: 'relative', width: '100vw', height: '100vh' }}>
+      <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
+      <div style={{
+        position: 'absolute',
+        top: 10,
+        left: 10,
+        color: 'white',
+        fontFamily: 'Arial',
+        fontSize: '16px',
+        textShadow: '1px 1px 2px rgba(0,0,0,0.7)',
+        pointerEvents: 'none'
+      }}>
+        <div>Population: {Math.floor(cityPopulation).toLocaleString()}</div>
+        <div>Budget: ${Math.floor(cityBudget).toLocaleString()}</div>
+        <div>Date: {currentDate.toLocaleDateString()}</div>
+        <div>Time: Day {gameTime.day}, {gameTime.hours.toString().padStart(2, '0')}:{gameTime.minutes.toString().padStart(2, '0')}</div>
+        <div>Building Style: {buildingStyle}</div>
+        <div>Sim Style: {simStyle}</div>
+      </div>
+      {songTitle && currentSongKey && (
+        <div style={{
+          position: 'absolute',
+          bottom: 20,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          color: `hsl(${titleColorOffset}, 100%, 80%)`,
+          fontFamily: 'Arial',
+          fontSize: '18px',
+          textShadow: '1px 1px 2px rgba(0,0,0,0.7)',
+          textAlign: 'center',
+          pointerEvents: 'auto'
+        }}>
+          <div style={{ position: 'relative' }}>
+            <span style={{
+              position: 'absolute',
+              left: '-20px',
+              top: `${noteAnimation.yOffset1}px`,
+              fontSize: '24px',
+              color: `hsl(${titleColorOffset + 120}, 100%, 80%)`
+            }}>♪</span>
+            <span style={{
+              position: 'absolute',
+              right: '-20px',
+              top: `${noteAnimation.yOffset2}px`,
+              fontSize: '24px',
+              color: `hsl(${titleColorOffset + 240}, 100%, 80%)`
+            }}>♪</span>
+            {songTitle}
+          </div>
+          <div style={{ marginTop: '10px', display: 'flex', justifyContent: 'center', gap: '10px' }}>
+            <button
+              onClick={() => handleCopyUrl(musicPlatformLinks[currentSongKey]?.soundcloud || '', 'SoundCloud')}
+              style={{
+                padding: '5px 10px',
+                fontSize: '14px',
+                cursor: 'pointer',
+                background: 'rgba(0,0,0,0.5)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '5px'
+              }}
+            >
+              Copy SoundCloud URL
+            </button>
+            <button
+              onClick={() => handleCopyUrl(musicPlatformLinks[currentSongKey]?.spotify || '', 'Spotify')}
+              style={{
+                padding: '5px 10px',
+                fontSize: '14px',
+                cursor: 'pointer',
+                background: 'rgba(0,0,0,0.5)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '5px'
+              }}
+            >
+              Copy Spotify URL
+            </button>
+          </div>
+        </div>
+      )}
+      {clipboardFeedback.active && (
+        <div style={{
+          position: 'absolute',
+          bottom: 60,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          color: clipboardFeedback.color,
+          fontFamily: 'Arial',
+          fontSize: '16px',
+          textShadow: '1px 1px 2px rgba(0,0,0,0.7)',
+          pointerEvents: 'none'
+        }}>
+          {clipboardFeedback.text}
+        </div>
+      )}
+      {!gameStarted && !isHelpScreenActive && (
+        <div style={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          color: 'white',
+          fontFamily: 'Arial',
+          fontSize: '24px',
+          textShadow: '1px 1px 2px rgba(0,0,0,0.7)',
+          textAlign: 'center',
+          pointerEvents: 'none'
+        }}>
+          Press SPACE to Start
+        </div>
+      )}
+      {isHelpScreenActive && (
+        <div style={{
+          position: 'absolute',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          background: 'rgba(0,0,0,0.8)',
+          color: 'white',
+          fontFamily: 'Arial',
+          fontSize: '18px',
+          padding: '20px',
+          borderRadius: '10px',
+          maxWidth: '500px',
+          textAlign: 'center',
+          pointerEvents: 'auto'
+        }}>
+          <h2>Controls</h2>
+          <p>WASD or Arrow Keys: Move and Rotate Camera</p>
+          <p>B: Toggle Bird's Eye View</p>
+          <p>SPACE: Start/Pause Simulation</p>
+          <p>H: Toggle Help Screen</p>
+          <button
+            onClick={() => setIsHelpScreenActive(false)}
+            style={{
+              marginTop: '10px',
+              padding: '5px 10px',
+              fontSize: '16px',
+              cursor: 'pointer',
+              background: 'white',
+              color: 'black',
+              border: 'none',
+              borderRadius: '5px'
+            }}
+          >
+            Close
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<CitySimulator />);
